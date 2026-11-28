@@ -2,11 +2,13 @@ package com.novacart.mall.service;
 
 import com.novacart.ai.gateway.AiCommerceGateway;
 import com.novacart.ai.gateway.AiContracts;
+import com.novacart.ai.service.AiBusinessException;
 import com.novacart.api.DeliveryClient;
 import com.novacart.mall.dto.AuthUser;
 import com.novacart.mall.dto.CartSummary;
 import com.novacart.mall.dto.OrderView;
 import com.novacart.mall.entity.Product;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -45,8 +47,14 @@ public class MallAiCommerceGateway implements AiCommerceGateway {
 
     @Override
     public AiContracts.User requireUser(String authorization) {
-        AuthUser user = authService.requireUser(authorization);
-        return new AiContracts.User(user.id(), user.username(), user.nickname(), user.role());
+        try {
+            AuthUser user = authService.requireUser(authorization);
+            return new AiContracts.User(user.id(), user.username(), user.nickname(), user.role());
+        } catch (UnauthorizedException exception) {
+            // AI 控制器位于独立模块，需要把商城登录异常转换为 AI 模块认识的
+            // 业务异常，才能返回 401，而不是被 Servlet 兜底为 500。
+            throw new AiBusinessException(HttpStatus.UNAUTHORIZED, exception.getMessage());
+        }
     }
 
     @Override

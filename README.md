@@ -1,5 +1,6 @@
 # NovaCart
 
+[![Version](https://img.shields.io/badge/version-2.0.0-146b52)](docs/VERSION-2.md)
 [![Java](https://img.shields.io/badge/Java-17-1f6feb)](https://www.java.com/)
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5-6db33f)](https://spring.io/projects/spring-boot)
 [![Spring AI](https://img.shields.io/badge/Spring_AI-qwen4--max-13a8a8)](https://spring.io/projects/spring-ai)
@@ -7,6 +8,9 @@
 
 NovaCart 是一个融合品质商城与闪购外卖的 Java 全栈项目。项目参考苍穹外卖、
 黑马商城和黑马点评的业务思路，但使用新的品牌、界面、领域模型、数据库与实现。
+
+当前公开版本为 **v2.0.0**。第二版重点补上库存与支付幂等、AI 安全边界、Agent
+工具权限和可拖动交互，完整学习过程见 [docs/VERSION-2.md](docs/VERSION-2.md)。
 
 ![NovaCart preview](docs/preview-v3.png)
 
@@ -93,6 +97,21 @@ AI 工具同时支持：
 
 - `MALL`：商城商品搜索、预算推荐、购物车和订单状态。
 - `DELIVERY`：外卖菜品推荐、配送时间估算、订单状态和实时配送节点。
+
+## AI 安全管控
+
+所有 `/api/ai/**` 请求在进入模型前经过 `AiSafetyGuard`：
+
+- 拦截 Prompt Injection、系统提示词窃取、越权查询他人订单和危险执行指令。
+- 用户身份只从服务端 Token 读取，通过 `ToolContext` 注入工具，模型不能修改用户 ID。
+- 单次输入最多 2000 字符，每个用户每分钟最多 30 次 AI 请求。
+- 商品搜索、预算、商品数量、订单 ID 和地址在工具执行前再次校验边界。
+- 商品描述、RAG 检索片段和模型输出都作为不可信内容处理，过滤注入语句并脱敏。
+- 审计日志只记录输入哈希、拦截类别和用户 ID，不记录原始敏感文本。
+
+安全策略返回稳定的业务状态码：Prompt Injection 和跨用户访问为 `403`，请求过频
+为 `429`，非法工具参数为 `400`。详细设计见
+[docs/ai-safety.md](docs/ai-safety.md)。
 
 ## 服务治理场景
 

@@ -3,6 +3,7 @@ package com.novacart.ai.rag;
 import com.novacart.ai.gateway.AiCommerceGateway;
 import com.novacart.ai.gateway.AiContracts;
 import com.novacart.ai.service.AiBusinessException;
+import com.novacart.ai.service.AiSafetyGuard;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -29,15 +30,18 @@ public class CatalogRagService {
     private final ObjectProvider<VectorStore> vectorStoreProvider;
     private final AiCommerceGateway commerceGateway;
     private final StringRedisTemplate redisTemplate;
+    private final AiSafetyGuard safetyGuard;
 
     public CatalogRagService(
             @Qualifier("novacartVectorStore") ObjectProvider<VectorStore> vectorStoreProvider,
             AiCommerceGateway commerceGateway,
-            StringRedisTemplate redisTemplate
+            StringRedisTemplate redisTemplate,
+            AiSafetyGuard safetyGuard
     ) {
         this.vectorStoreProvider = vectorStoreProvider;
         this.commerceGateway = commerceGateway;
         this.redisTemplate = redisTemplate;
+        this.safetyGuard = safetyGuard;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -67,9 +71,17 @@ public class CatalogRagService {
     public List<Document> semanticSearch(String query, int topK) {
         // 向量库不可用时返回空列表，AI 工具仍可使用业务库关键词检索。
         VectorStore vectorStore = vectorStoreProvider.getIfAvailable();
-        return vectorStore == null
-                ? List.of()
-                : vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(topK).build());
+        if (vectorStore == null) {
+            return List.of();
+        }
+        return vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(topK).build())
+                .stream()
+                .map(document -> new Document(
+                        document.getId(),
+                        safetyGuard.sanitizeUntrustedText(document.getText()),
+                        document.getMetadata()
+                ))
+                .toList();
     }
 
     private int reindex(VectorStore vectorStore) {
@@ -90,8 +102,8 @@ public class CatalogRagService {
                                 product.bizType(),
                                 product.category(),
                                 product.price(),
-                                product.description(),
-                                product.tags()
+                                safetyGuard.sanitizeUntrustedText(product.description()),
+                                safetyGuard.sanitizeUntrustedText(product.tags())
                         ),
                         Map.of(
                                 "productId", product.id(),

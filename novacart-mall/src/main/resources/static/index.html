@@ -170,7 +170,10 @@
 </main>
 
 <aside id="assistantPanel" class="assistant-panel">
-    <div class="assistant-head"><div><b>智能选购</b><small>按口味与预算推荐</small></div><button id="closeAssistant">×</button></div>
+    <div id="assistantDragHandle" class="assistant-head" title="按住标题拖动窗口">
+        <div><b>智能选购</b><small>按口味与预算推荐 · 按住标题可拖动</small></div>
+        <button id="closeAssistant" type="button" aria-label="关闭智能选购">×</button>
+    </div>
     <div id="assistantMessages" class="assistant-messages"></div>
     <form id="assistantForm" class="assistant-form">
         <textarea id="assistantInput" rows="3" placeholder="例如：80元内两人晚餐，不辣，需要配送"></textarea>

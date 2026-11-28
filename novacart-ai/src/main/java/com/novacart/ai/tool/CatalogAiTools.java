@@ -6,6 +6,7 @@ import com.novacart.ai.gateway.AiCommerceGateway;
 import com.novacart.ai.gateway.AiContracts;
 import com.novacart.ai.rag.CatalogRagService;
 import com.novacart.ai.service.AiBusinessException;
+import com.novacart.ai.service.AiSafetyGuard;
 import com.novacart.common.BizType;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.document.Document;
@@ -30,15 +31,18 @@ public class CatalogAiTools {
     private final AiCommerceGateway commerceGateway;
     private final CatalogRagService ragService;
     private final ObjectMapper objectMapper;
+    private final AiSafetyGuard safetyGuard;
 
     public CatalogAiTools(
             AiCommerceGateway commerceGateway,
             CatalogRagService ragService,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            AiSafetyGuard safetyGuard
     ) {
         this.commerceGateway = commerceGateway;
         this.ragService = ragService;
         this.objectMapper = objectMapper;
+        this.safetyGuard = safetyGuard;
     }
 
     /**
@@ -52,7 +56,7 @@ public class CatalogAiTools {
             @ToolParam(description = "Search keyword, may be empty") String keyword
     ) {
         // 关键词查询读取 MySQL 的实时价格、库存和销量。
-        return json(commerceGateway.searchProducts(normalizeType(bizType), keyword));
+        return json(commerceGateway.searchProducts(normalizeType(bizType), safetyGuard.safeKeyword(keyword)));
     }
 
     /**
@@ -68,7 +72,9 @@ public class CatalogAiTools {
             @ToolParam(description = "MALL or DELIVERY") String bizType
     ) {
         // 先做向量召回，再与 SQL 商品列表合并；最终价格和库存仍以 SQL 为准。
-        List<Document> semantic = ragService.semanticSearch(preference + " " + bizType, 5);
+        safetyGuard.validateRecommendation(preference, budget);
+        String safePreference = safetyGuard.safeKeyword(preference);
+        List<Document> semantic = ragService.semanticSearch(safePreference + " " + bizType, 5);
         List<Long> vectorIds = semantic.stream()
                 .map(document -> document.getMetadata().get("productId"))
                 .filter(Number.class::isInstance)
@@ -96,6 +102,7 @@ public class CatalogAiTools {
             @ToolParam(description = "Address for delivery") String address
     ) {
         // 草稿只计算商品和配送时间，不扣库存，也不创建正式订单。
+        safetyGuard.validateOrderDraft(productIds, address);
         List<AiContracts.Product> products = commerceGateway.requireProducts(productIds);
         BigDecimal total = products.stream()
                 .map(AiContracts.Product::price)
@@ -134,6 +141,7 @@ public class CatalogAiTools {
             ToolContext toolContext
     ) {
         try {
+            safetyGuard.validateOrderId(orderId);
             return json(commerceGateway.orderStatus(orderId, currentUserId(toolContext))
                     .map(value -> (Object) value)
                     .orElse(Map.of("found", false, "message", "订单不存在或无权查看")));
@@ -154,6 +162,7 @@ public class CatalogAiTools {
             @ToolParam(description = "Delivery order ID") Long orderId,
             ToolContext toolContext
     ) {
+        safetyGuard.validateOrderId(orderId);
         return json(commerceGateway.deliveryStatus(orderId, currentUserId(toolContext))
                 .map(value -> (Object) value)
                 .orElse(Map.of("found", false, "message", "配送任务不存在或无权查看")));
@@ -172,6 +181,7 @@ public class CatalogAiTools {
      */
     @Tool(description = "Estimate instant-delivery minutes for an address")
     public int estimateDeliveryTime(@ToolParam(description = "Delivery address") String address) {
+        safetyGuard.validateAddress(address);
         return commerceGateway.estimateDeliveryMinutes(address);
     }
 
