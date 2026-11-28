@@ -27,6 +27,12 @@ async function api(path, options = {}, needAuth = false) {
     }
     const response = await fetch(path, { ...options, headers });
     const payload = await response.json();
+    if (response.status === 401 && needAuth) {
+        // Redis 重启或 Token 过期后，本地缓存的用户信息不能继续视为已登录。
+        setAuth(null);
+        openLogin();
+        $("#loginError").textContent = payload.message || "登录已失效，请重新登录";
+    }
     if (!response.ok || payload.success === false) {
         throw new Error(payload.message || `请求失败 ${response.status}`);
     }
@@ -718,6 +724,38 @@ async function askAssistant() {
     } catch (error) {
         $("#assistantMessages").insertAdjacentHTML("beforeend", `<div class="message assistant">${error.message}</div>`);
     }
+    clampAssistantPanelPosition();
+}
+
+function clampAssistantPanelPosition() {
+    const panel = $("#assistantPanel");
+    if (!panel.classList.contains("open")) return;
+    const rect = panel.getBoundingClientRect();
+    const padding = 8;
+    const left = Math.min(Math.max(padding, rect.left), window.innerWidth - rect.width - padding);
+    const top = Math.min(Math.max(padding, rect.top), window.innerHeight - rect.height - padding);
+    panel.style.left = `${left}px`;
+    panel.style.top = `${top}px`;
+}
+
+function placeAssistantPanelNearLauncher() {
+    const launcher = $("#assistantLauncher");
+    const panel = $("#assistantPanel");
+    const launcherRect = launcher.getBoundingClientRect();
+    const panelWidth = panel.offsetWidth;
+    const panelHeight = panel.offsetHeight;
+    const padding = 12;
+    const gap = 16;
+    const opensOnLeft = launcherRect.left + launcherRect.width / 2 > window.innerWidth / 2;
+    const preferredLeft = opensOnLeft
+        ? launcherRect.left - panelWidth - gap
+        : launcherRect.right + gap;
+    const preferredTop = launcherRect.top + launcherRect.height / 2 - panelHeight / 2;
+    const left = Math.min(Math.max(padding, preferredLeft), window.innerWidth - panelWidth - padding);
+    const top = Math.min(Math.max(padding, preferredTop), window.innerHeight - panelHeight - padding);
+    panel.style.transformOrigin = opensOnLeft ? "right bottom" : "left bottom";
+    panel.style.left = `${left}px`;
+    panel.style.top = `${top}px`;
 }
 
 function openAssistantPanel() {
@@ -732,6 +770,7 @@ function openAssistantPanel() {
     }
     launcher.classList.add("is-open");
     panel.classList.add("open");
+    placeAssistantPanelNearLauncher();
 }
 
 function closeAssistantPanel() {
@@ -826,6 +865,49 @@ function initAssistantLauncher() {
     restoreAssistantPosition();
 }
 
+function initAssistantPanelDrag() {
+    const panel = $("#assistantPanel");
+    const handle = $("#assistantDragHandle");
+    let drag = null;
+
+    handle.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || event.target.closest("button")) return;
+        const rect = panel.getBoundingClientRect();
+        drag = {
+            pointerId: event.pointerId,
+            offsetX: event.clientX - rect.left,
+            offsetY: event.clientY - rect.top
+        };
+        panel.classList.add("is-dragging");
+        handle.setPointerCapture(event.pointerId);
+        event.preventDefault();
+    });
+
+    handle.addEventListener("pointermove", (event) => {
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        const rect = panel.getBoundingClientRect();
+        const padding = 8;
+        const left = Math.min(
+            Math.max(padding, event.clientX - drag.offsetX),
+            window.innerWidth - rect.width - padding
+        );
+        const top = Math.min(
+            Math.max(padding, event.clientY - drag.offsetY),
+            window.innerHeight - rect.height - padding
+        );
+        panel.style.left = `${left}px`;
+        panel.style.top = `${top}px`;
+    });
+
+    const finishDrag = () => {
+        drag = null;
+        panel.classList.remove("is-dragging");
+    };
+    handle.addEventListener("pointerup", finishDrag);
+    handle.addEventListener("pointercancel", finishDrag);
+    window.addEventListener("resize", clampAssistantPanelPosition);
+}
+
 function money(value) { return `¥${Number(value || 0).toFixed(2)}`; }
 
 function initEvents() {
@@ -872,6 +954,7 @@ function initEvents() {
     $("#closeAssistant").addEventListener("click", closeAssistantPanel);
     $("#assistantForm").addEventListener("submit", (event) => { event.preventDefault(); askAssistant(); });
     initAssistantLauncher();
+    initAssistantPanelDrag();
     $$("[data-close]").forEach((button) => button.addEventListener("click", () => closeModal(button.dataset.close)));
     $$("[data-scroll]").forEach((button) => button.addEventListener("click", () => {
         document.getElementById(button.dataset.scroll).scrollIntoView({ behavior: "smooth" });
