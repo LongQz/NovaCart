@@ -11,6 +11,7 @@
 **/*.pyc
 novacart_product_vectors/
 config/application-local.yml
+data/static/
 
 # 旧版页面截图不再随仓库发布，README 只引用 current preview。
 docs/preview.png

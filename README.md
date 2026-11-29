@@ -64,6 +64,7 @@ http://127.0.0.1:8092
 - 商城支付后、外卖到达后可评价
 - 系统客服消息和售后沟通
 - Spring AI 推荐、订单草稿、实时配送状态和商品 RAG
+- FreeMarker 预生成首页静态快照，正常首页浏览不查询商品数据库
 
 ## 开发者端功能
 
@@ -83,6 +84,7 @@ http://127.0.0.1:8092
 - Redis、Spring Cache
 - RabbitMQ、Spring Task
 - WebSocket / STOMP
+- FreeMarker 页面静态化
 - Spring AI、阿里云百炼 `qwen4-max`、`text-embedding-v3`、PostgreSQL + pgvector
 - Java HttpClient、HTML/CSS/JavaScript
 
@@ -92,6 +94,19 @@ Spring AI 代码位于独立的 `novacart-ai` 模块，不再属于商城包。�
 `AiCommerceGateway` 访问商品、购物车、订单、配送和登录用户，商城模块只提供
 适配器并在 `8090` 托管运行。这样 AI 代码边界与商城微服务边界分离，同时保留
 同一套商品目录、权限和会话能力。
+
+## 首页静态化
+
+商城与外卖首页不再在每次浏览器访问时调用商品表和热销榜 SQL：
+
+- 应用启动时使用 FreeMarker 将商城商品、外卖菜品和两类热销榜生成一个 HTML 快照。
+- 前端通过 `/api/home-snapshot` 读取静态文件，商城/外卖切换复用同一份快照。
+- 关键词搜索仍使用实时数据库查询，保证搜索结果准确。
+- 快照默认每 5 分钟低频重建，可通过环境变量调整；重建时先写临时文件再原子替换。
+- 快照状态可通过 `/api/home-snapshot/status` 查看，返回值不包含数据库业务数据。
+
+运行时快照保存在 `data/static/home-snapshot.html`，不会提交到 Git。详细流程见
+[docs/home-staticization.md](docs/home-staticization.md)。
 
 AI 工具同时支持：
 

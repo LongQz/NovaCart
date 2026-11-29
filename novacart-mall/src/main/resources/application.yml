@@ -65,6 +65,11 @@ novacart:
     estimate-url: ${NOVACART_MAP_ESTIMATE_URL:}
   rag:
     enabled: ${NOVACART_RAG_ENABLED:true}
+  home-static:
+    enabled: ${NOVACART_HOME_STATIC_ENABLED:true}
+    path: ${NOVACART_HOME_STATIC_PATH:data/static/home-snapshot.html}
+    cache-seconds: ${NOVACART_HOME_STATIC_CACHE_SECONDS:60}
+    refresh-ms: ${NOVACART_HOME_STATIC_REFRESH_MS:300000}
   vector:
     url: ${NOVACART_VECTOR_DB_URL:jdbc:postgresql://127.0.0.1:5432/novacart}
     username: ${NOVACART_VECTOR_DB_USER:lumenpilot}

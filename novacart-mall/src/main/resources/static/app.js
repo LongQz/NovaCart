@@ -10,7 +10,8 @@ const state = {
     detailProduct: null,
     detailQuantity: 1,
     detailSpecs: {},
-    auth: JSON.parse(localStorage.getItem("novacartAuth") || "null")
+    auth: JSON.parse(localStorage.getItem("novacartAuth") || "null"),
+    homeSnapshot: null
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -185,11 +186,72 @@ function view(name) {
 
 let activeHomeRequest = 0;
 
+function decodeSnapshotData(value) {
+    const binary = atob(value);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+async function getHomeSnapshot() {
+    if (state.homeSnapshot) return state.homeSnapshot;
+    const response = await fetch("/api/home-snapshot", {
+        headers: { Accept: "text/html" },
+        cache: "default"
+    });
+    if (!response.ok) throw new Error(`静态首页快照加载失败 ${response.status}`);
+    const html = await response.text();
+    const documentSnapshot = new DOMParser().parseFromString(html, "text/html");
+    const root = documentSnapshot.querySelector("#homeSnapshotRoot");
+    if (!root?.dataset.snapshotBase64) throw new Error("静态首页快照格式无效");
+    state.homeSnapshot = {
+        document: documentSnapshot,
+        data: decodeSnapshotData(root.dataset.snapshotBase64)
+    };
+    return state.homeSnapshot;
+}
+
+function renderHomeHeading() {
+    const isDelivery = state.type === "DELIVERY";
+    $("#bannerTitle").textContent = isDelivery ? "附近好味道，直接送到你身边" : "精选好物，直接送到你身边";
+    $("#bannerText").textContent = isDelivery
+        ? "按菜品单独购买，支付后进入商家接单与配送流程。"
+        : "数码、生活、出行商品统一选购，支持购物车结算与订单售后。";
+    $("#hotTitle").textContent = isDelivery ? "热门外卖" : "热门商品";
+    $("#gridTitle").textContent = isDelivery ? "附近菜品" : "全部商品";
+    $("#gridKicker").textContent = isDelivery ? "附近好味" : "精选专区";
+    $("#bannerCount").textContent = state.hot.length;
+    $("#resultCount").textContent = `共 ${state.products.length} 件`;
+}
+
+function renderStaticHome(snapshot) {
+    const group = snapshot.document.querySelector(`[data-snapshot-type="${state.type}"]`);
+    const catalog = snapshot.data[state.type];
+    if (!group || !catalog) return false;
+    state.products = Array.isArray(catalog.products) ? catalog.products : [];
+    state.hot = Array.isArray(catalog.hot) ? catalog.hot : [];
+    renderHomeHeading();
+    $("#hotList").innerHTML = group.querySelector("[data-snapshot-hot]").innerHTML;
+    $("#productGrid").innerHTML = group.querySelector("[data-snapshot-products]").innerHTML;
+    $$(".hot-item").forEach((item) => item.addEventListener("click", () => openProductDetail(item.dataset.product)));
+    bindProductButtons();
+    return true;
+}
+
 async function loadHome() {
     const requestId = ++activeHomeRequest;
     const type = state.type;
-    const keyword = encodeURIComponent($("#searchInput").value.trim());
+    const keywordText = $("#searchInput").value.trim();
+    const keyword = encodeURIComponent(keywordText);
     try {
+        if (!keywordText) {
+            try {
+                const snapshot = await getHomeSnapshot();
+                if (requestId !== activeHomeRequest || type !== state.type) return;
+                if (renderStaticHome(snapshot)) return;
+            } catch (snapshotError) {
+                console.warn("静态首页快照不可用，降级为实时查询", snapshotError);
+            }
+        }
         const [products, hot] = await Promise.all([
             api(`/api/products?type=${type}&keyword=${keyword}`),
             api(`/api/hot?type=${type}`)
@@ -206,16 +268,7 @@ async function loadHome() {
 }
 
 function renderHome() {
-    const isDelivery = state.type === "DELIVERY";
-    $("#bannerTitle").textContent = isDelivery ? "附近好味道，直接送到你身边" : "精选好物，直接送到你身边";
-    $("#bannerText").textContent = isDelivery
-        ? "按菜品单独购买，支付后进入商家接单与配送流程。"
-        : "数码、生活、出行商品统一选购，支持购物车结算与订单售后。";
-    $("#hotTitle").textContent = isDelivery ? "热门外卖" : "热门商品";
-    $("#gridTitle").textContent = isDelivery ? "附近菜品" : "全部商品";
-    $("#gridKicker").textContent = isDelivery ? "附近好味" : "精选专区";
-    $("#bannerCount").textContent = state.hot.length;
-    $("#resultCount").textContent = `共 ${state.products.length} 件`;
+    renderHomeHeading();
     $("#hotList").innerHTML = state.hot.map((product, index) => `
         <article class="hot-item" data-product="${product.id}">
             <span class="hot-rank">${index + 1}</span>
