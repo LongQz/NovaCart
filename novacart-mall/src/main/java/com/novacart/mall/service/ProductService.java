@@ -53,6 +53,17 @@ public class ProductService {
         return product;
     }
 
+    /**
+     * 读取全部在售商品，供 FreeMarker 首页快照一次性生成使用。
+     *
+     * <p>该方法刻意不使用 Spring Cache，避免首页快照定时刷新时读到旧库存或旧上下架状态。
+     * 普通前台请求只读取生成后的静态文件，不会调用该方法。</p>
+     */
+    public List<Product> listAllActive() {
+        return productMapper.selectList(new LambdaQueryWrapper<Product>()
+                .eq(Product::getActive, true));
+    }
+
     @Cacheable(value = "hotCatalog", key = "#type")
     public List<Product> hotProducts(String type) {
         // 热点榜按销量倒序，商城和外卖分别查询。
